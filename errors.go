@@ -35,7 +35,7 @@ var (
 	// fresh login.
 	ErrRefreshUsed = errors.New("auth: refresh token already used")
 
-	// ErrStore reports that the token store could not be reached or read — an
+	// ErrStore reports that the token store could not be reached or read - an
 	// infrastructure failure, not a bad token. A store implementation wraps its
 	// backend error with this (fmt.Errorf("%w: %v", auth.ErrStore, err)) so a
 	// caller can tell the two apart with errors.Is. The distinction matters:

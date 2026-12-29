@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.2] - 2026-12-29
+
+`BurnVerify` now spends the password check when the decoy hash cannot be read, the way it already did for an empty decoy. A decoy with stray quotes, a truncated value or a hash of another algorithm used to return at once, which made the missing-account branch answer far faster than a wrong password.
+
 ## [1.0.1] - 2026-11-26
 
 Keep refresh token rotations on the same account.

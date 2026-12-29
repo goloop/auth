@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -207,13 +208,20 @@ func (h *pbkdf2Hasher) NeedsRehash(encoded string) bool {
 // which does the same KDF work. A helper that quietly did nothing in exactly
 // that case would reopen the oracle it exists to close, and reopen it only
 // on the misconfigured deployments, where nobody is measuring.
+//
+// The same holds for a decoy the hasher cannot read: a value that picked up
+// quotes on its way through a configuration file, was cut short, or was made
+// by another algorithm is refused before any work is done. Whenever the
+// check ends in anything other than a completed comparison, the cost is
+// spent by hashing the password.
 func BurnVerify(h PasswordHasher, decoyHash string, password []byte) {
 	if h == nil {
 		return
 	}
-	if decoyHash == "" {
-		_, _ = h.Hash(password)
-		return
+	if decoyHash != "" {
+		if err := h.Verify(decoyHash, password); err == nil || errors.Is(err, ErrPasswordMismatch) {
+			return
+		}
 	}
-	_ = h.Verify(decoyHash, password)
+	_, _ = h.Hash(password)
 }

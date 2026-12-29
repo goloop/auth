@@ -91,6 +91,6 @@ your user and token tables.
 
 MIT - see [LICENSE](LICENSE).
 
-## Release v1.0.0
+## Release v1.0.2
 
-Parse refresh tokens without allocating and expose access token issue times through Subject.IssuedAt. The v1 release keeps the existing import path and public API. Future incompatible changes require a new major version.
+`BurnVerify` spends the password check for a decoy hash it cannot read, not only for an empty one.

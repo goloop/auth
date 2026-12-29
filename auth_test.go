@@ -498,3 +498,47 @@ func TestBurnVerifyBurnsWithoutADecoy(t *testing.T) {
 			"misconfigured path is the fast path again", withoutDecoy, withDecoy)
 	}
 }
+
+// countingHasher records which operations ran, with the real hasher behind it.
+type countingHasher struct {
+	PasswordHasher
+	hashes, verifies int
+}
+
+func (c *countingHasher) Hash(password []byte) (string, error) {
+	c.hashes++
+	return c.PasswordHasher.Hash(password)
+}
+
+func (c *countingHasher) Verify(encoded string, password []byte) error {
+	c.verifies++
+	return c.PasswordHasher.Verify(encoded, password)
+}
+
+// A decoy the hasher refuses before doing any work must not silence the burn:
+// the cost is then spent by hashing. A readable decoy is verified once and
+// nothing is hashed on top, whether the password matches it or not.
+func TestBurnVerifySpendsTheCostForAnyDecoy(t *testing.T) {
+	base := NewPBKDF2(WithIterations(1000))
+	good, err := base.Hash([]byte("decoy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, decoy, password string
+		hashes, verifies      int
+	}{
+		{"readable decoy", good, "pw", 0, 1},
+		{"matching password", good, "decoy", 0, 1},
+		{"empty decoy", "", "pw", 1, 0},
+		{"quoted decoy", `"` + good + `"`, "pw", 1, 1},
+		{"truncated decoy", good[:len(good)/2], "pw", 1, 1},
+		{"hash of another algorithm", "$2a$12$abcdefghijklmnopqrstuuJ8fZ0cQ1Yw0b0b0b0b0b0b0b0b0b0b0", "pw", 1, 1},
+	} {
+		h := &countingHasher{PasswordHasher: base}
+		BurnVerify(h, c.decoy, []byte(c.password))
+		if h.hashes != c.hashes || h.verifies != c.verifies {
+			t.Errorf("%s: %d hashes and %d verifies, want %d and %d", c.name, h.hashes, h.verifies, c.hashes, c.verifies)
+		}
+	}
+}
