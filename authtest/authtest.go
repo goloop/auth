@@ -78,6 +78,7 @@ func RefreshStore(t *testing.T, newStore NewStore) {
 	}
 	if _, ok := store.(auth.RefreshStoreAllRevoker); ok {
 		t.Run("revoke all", func(t *testing.T) { checkRevokeAll(t, newStore(t)) })
+		t.Run("revoke all during rotation", func(t *testing.T) { checkRevokeAllRace(t, newStore(t)) })
 	}
 	if _, ok := store.(auth.GraceRotator); ok {
 		t.Run("grace", func(t *testing.T) { checkGrace(t, newStore(t)) })
@@ -337,6 +338,82 @@ func checkRevokeAll(t *testing.T, s auth.RefreshStore) {
 	}
 }
 
+// checkRevokeAllRace signs a subject out everywhere while its sessions are
+// rotating. A store that reads the list of ids first and deletes them after,
+// or checks a revocation epoch outside the swap, misses the successor that was
+// stored in between - and only a concurrent run can show it.
+func checkRevokeAllRace(t *testing.T, s auth.RefreshStore) {
+	ctx := context.Background()
+	const (
+		rounds   = 20
+		sessions = 8
+	)
+	for range rounds {
+		var (
+			wg    sync.WaitGroup
+			start = make(chan struct{})
+			last  = make([][]auth.RefreshToken, sessions)
+			errs  = make([]error, sessions)
+			end   error
+		)
+		for i := range sessions {
+			first := token(t, "u1")
+			save(t, s, first)
+			chain := []auth.RefreshToken{first}
+			for range 3 {
+				chain = append(chain, token(t, "u1"))
+			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				for n := 1; n < len(chain); n++ {
+					err := s.Rotate(ctx, chain[n-1].ID, chain[n])
+					if errors.Is(err, auth.ErrRefreshUsed) {
+						break
+					}
+					if err != nil {
+						errs[i] = err
+						break
+					}
+				}
+				last[i] = chain
+			}()
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			end = auth.RevokeAll(ctx, s, "u1")
+		}()
+		close(start)
+		wg.Wait()
+
+		if end != nil {
+			t.Fatalf("RevokeAll during rotations failed: %v", end)
+		}
+		for _, err := range errs {
+			if err != nil {
+				t.Fatalf("a rotation racing RevokeAll returned %v, want nil "+
+					"or auth.ErrRefreshUsed", err)
+			}
+		}
+		// Whatever the order was, every chain existed before RevokeAll
+		// began, so none of its tokens may be usable now.
+		for _, chain := range last {
+			for _, rt := range chain {
+				if err := s.Rotate(ctx, rt.ID, token(t, "u1")); !errors.Is(err, auth.ErrRefreshUsed) {
+					t.Fatalf("a session that was rotating survived RevokeAll "+
+						"(Rotate = %v) - finding the subject's tokens and "+
+						"ending them has to be one atomic step, or signing "+
+						"out everywhere misses the session that refreshes "+
+						"at that moment", err)
+				}
+			}
+		}
+	}
+}
+
 func checkGrace(t *testing.T, s auth.RefreshStore) {
 	ctx := context.Background()
 
@@ -374,6 +451,11 @@ func checkGrace(t *testing.T, s auth.RefreshStore) {
 		t.Fatalf("rotating the successor failed: %v", err)
 	}
 	res, _ = auth.RotateWithStatus(ctx, s, first.ID, token(t, "u1"))
+	if res.Subject != "" && res.Subject != "u1" {
+		t.Errorf("reuse named %q as the subject, want u1 or an empty value - "+
+			"the caller ends that subject's sessions, so any other value "+
+			"leaves the stolen chain alive", res.Subject)
+	}
 	if res.Status == auth.PreviousWithinGrace {
 		t.Errorf("a token two rotations old reported PreviousWithinGrace - " +
 			"only the immediately previous token can be a client repeating " +

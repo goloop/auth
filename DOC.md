@@ -276,6 +276,19 @@ one-second resolution a token issued 200ms before a password reset compares as
 newer and survives, and that is exactly the token that was in the attacker's
 hands.
 
+Take the epoch from the store, not from the application's clock. A time read
+before the write can reach the store after a rotation that was stamped later,
+and the successor outlives "sign out everywhere". A counter has no such gap:
+`RevokeAll` increments it, every token records the value it was issued under,
+and the swap requires the two to be equal.
+
+**Do not lose the successor.** After `Rotate` succeeds, the old token is spent.
+If a later step fails and the client never receives the new one, its next
+attempt looks like theft and ends every session the subject has. Load the
+account before rotating. If something still fails afterwards, send the new
+token along with the error response. Clear the cookie only when the token was
+refused, never because a database did not answer.
+
 **Then prove it.** `auth/authtest` runs the contract against an
 implementation, including the concurrency:
 
@@ -293,6 +306,7 @@ It checks the optional interfaces the store implements and skips the ones it
 does not. Every one of the mistakes above has a check, including the ones that
 pass a single sequential run: a store whose rotation is not atomic fails on the
 concurrency check, and one whose index misses `Rotate` fails on `RevokeAll`.
+The suite also signs a subject out while its sessions are rotating.
 
 ## Dependencies
 

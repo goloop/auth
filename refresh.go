@@ -163,6 +163,10 @@ type RefreshStore interface {
 	// report that as its own error. ErrRefreshUsed is a statement about the
 	// token, and returning it for an outage ends sessions over a network
 	// blip.
+	//
+	// A successful rotation spends the old token. Load the account first,
+	// and deliver next even if a later step fails: a client left with the
+	// old token is indistinguishable from a thief on its next attempt.
 	Rotate(ctx context.Context, oldID string, next RefreshToken) error
 
 	// Revoke removes a refresh token by id. Revoking an id that is not
